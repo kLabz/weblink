@@ -13,8 +13,8 @@ abstract Socket(Basic) {
 		this.write(Bytes.ofString(string, UTF8));
 	}
 
-	public inline function writeBytes(bytes:Bytes) {
-		this.write(bytes);
+	public inline function writeBytes(bytes:Bytes, ?onWrite:Bool->Void) {
+		this.write(bytes, onWrite);
 	}
 
 	public function close() {

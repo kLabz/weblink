@@ -53,6 +53,18 @@ class Response {
 
 		try {
 			socket.writeString(collectHeaders(bytes.length).toString());
+
+			// uv_write only hands the kernel what it accepts right away and queues
+			// the rest; closing before that completes discards it, so a response
+			// larger than the socket buffer arrives truncated under its own
+			// Content-Length. Close from the write callback instead.
+			if (this.close) {
+				socket.writeBytes(bytes, _ -> socket.close());
+				this.server = null;
+				this.socket = null;
+				return;
+			}
+
 			socket.writeBytes(bytes);
 		} catch (_:Eof) {
 			// The connection has already been closed, silently ignore
