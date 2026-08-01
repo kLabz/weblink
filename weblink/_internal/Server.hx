@@ -131,6 +131,14 @@ class Server extends SocketServer {
 			Gc.blocking(true);
 		});
 
+		// Manual: the caller owns the loop and drives it with `tick()`, so handlers run
+		// on the caller's thread. libuv is not thread-safe and neither is a game solver
+		// mid-turn, so a server that needs both on one thread has no other option.
+		if (model == Manual) {
+			this.running = true;
+			return;
+		}
+
 		// Create a thread to run the server's event loop
 		final serverThread = this.serverThread = Thread.create(() -> {
 			final currentThread = Thread.current();
@@ -237,6 +245,17 @@ class Server extends SocketServer {
 		return null;
 	}
 
+	/**
+		Run one non-blocking pass of the event loop. `Manual` servers only.
+	**/
+	public function tick():Void {
+		// Same dance as the threaded loop: the connection callbacks all begin with
+		// `Gc.blocking(false)`, so the loop has to be entered blocking.
+		Gc.blocking(true);
+		this.uvLoop.run(NoWait);
+		Gc.blocking(false);
+	}
+
 	@:deprecated("Updates are now done in the background. You can try to remove this call.")
 	public function update(blocking:Bool = true) {
 		// Pretend to block not to change the method's semantics
@@ -277,10 +296,13 @@ class Server extends SocketServer {
 			lock.wait(10.0);
 		}
 	}
-} private enum abstract StartModel(Bool) {
+} private enum abstract StartModel(Int) {
 	/** The `start()` call will return when the server is ready to accept connections. **/
-	public var BlockUntilReady = false;
+	public var BlockUntilReady = 0;
 
 	/** The `start()` call will return when the server is closed. **/
-	public var BlockUntilClosed = true;
+	public var BlockUntilClosed = 1;
+
+	/** No thread is created: the caller drives the loop with `Server.tick()`. **/
+	public var Manual = 2;
 }

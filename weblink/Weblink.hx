@@ -105,6 +105,24 @@ class Weblink {
 		server.start(new Host("0.0.0.0"), port, blocking ? BlockUntilClosed : BlockUntilReady);
 	}
 
+	/**
+		Bind and accept connections without creating a thread: handlers then run on
+		whichever thread calls `tick()`, which has to be called regularly.
+
+		For servers whose handlers touch state that cannot be shared across threads.
+	**/
+	public function listenManual(port:Int) {
+		this.pathNotFound = chainMiddleware(this.pathNotFound);
+
+		final server = this.server = new Server(this);
+		server.start(new Host("0.0.0.0"), port, Manual);
+	}
+
+	/** One non-blocking pass of the event loop, for `listenManual` servers. **/
+	public inline function tick() {
+		this.server.tick();
+	}
+
 	public function serve(path:String = "", dir:String = "", cors:String = "*") {
 		_cors = cors;
 		_path = path;
