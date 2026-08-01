@@ -9,6 +9,7 @@ import hl.uv.Loop;
 import sys.net.Host;
 import sys.thread.Lock;
 import sys.thread.Thread;
+import weblink.WebSocket;
 import weblink._internal.Socket;
 #if !haxe5
 import sys.thread.EventLoop;
@@ -48,12 +49,25 @@ class Server extends SocketServer {
 
 			// Register a handler for incoming data (HTTP/1.1 specific)
 			var request:Null<Request> = null;
+			// Set once this connection has been upgraded: from then on the bytes are
+			// websocket frames, not requests.
+			var socket:Null<WebSocket> = null;
 			client.readStart(function(data:Null<Bytes>) @:privateAccess {
 				Gc.blocking(false);
 
 				if (data == null) { // EOF
 					request = null;
+					if (socket != null) {
+						socket.terminated();
+						socket = null;
+					}
 					client.close();
+					Gc.blocking(true);
+					return;
+				}
+
+				if (socket != null) {
+					socket.receive(data);
 					Gc.blocking(true);
 					return;
 				}
@@ -63,7 +77,7 @@ class Server extends SocketServer {
 					request = new Request(lines);
 
 					if (request.pos >= request.length) {
-						complete(request, cast client);
+						socket = complete(request, cast client);
 						request = null;
 						Gc.blocking(true);
 						return;
@@ -74,7 +88,7 @@ class Server extends SocketServer {
 					request.pos += length;
 
 					if (request.pos >= request.length) {
-						complete(request, cast client);
+						socket = complete(request, cast client);
 						request = null;
 						Gc.blocking(true);
 						return;
@@ -84,7 +98,7 @@ class Server extends SocketServer {
 				if (request.chunked) {
 					request.chunk(data.toString());
 					if (request.chunkSize == 0) {
-						complete(request, cast client);
+						socket = complete(request, cast client);
 						request = null;
 						Gc.blocking(true);
 						return;
@@ -92,7 +106,7 @@ class Server extends SocketServer {
 				}
 
 				if (request.method != Post && request.method != Put) {
-					complete(request, cast client);
+					socket = complete(request, cast client);
 					request = null;
 				}
 
@@ -184,7 +198,17 @@ class Server extends SocketServer {
 		lock.wait();
 	}
 
-	private function complete(request:Request, socket:Socket) {
+	/** Answers the connection when the request upgraded it, null otherwise. **/
+	private function complete(request:Request, socket:Socket):Null<WebSocket> {
+		final wsHandler = parent.wsRoutes.get(request.path);
+		if (wsHandler != null) {
+			final ws = WebSocket.upgrade(request, socket);
+			if (ws != null) {
+				wsHandler(ws);
+				return ws;
+			}
+		}
+
 		@:privateAccess var response = request.response(this, socket);
 
 		if (request.method == Get
@@ -192,7 +216,7 @@ class Server extends SocketServer {
 			&& response.status == OK
 			&& request.path.indexOf(@:privateAccess parent._path) == 0) {
 			if (@:privateAccess parent._serveEvent(request, response)) {
-				return;
+				return null;
 			}
 		}
 
@@ -209,6 +233,8 @@ class Server extends SocketServer {
 						@:privateAccess parent.pathNotFound(request, response);
 				}
 		}
+
+		return null;
 	}
 
 	@:deprecated("Updates are now done in the background. You can try to remove this call.")

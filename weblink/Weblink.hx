@@ -18,6 +18,8 @@ class Weblink {
 
 	public var routeTree:RadixTree<Handler>;
 
+	public var wsRoutes(default, null):Map<String, WebSocket->Void> = [];
+
 	private var middlewareToChain:Array<Middleware> = [];
 
 	/**
@@ -84,6 +86,16 @@ class Weblink {
 
 	public function head(path:String, func:Handler) {
 		_updateRoute(path, Head, func);
+	}
+
+	/**
+		Register a websocket endpoint.
+
+		Exact paths only, and outside the route tree: an upgrade is not a request with
+		a response, so nothing about the middleware/`Handler` chain applies to it.
+	**/
+	public function ws(path:String, func:WebSocket->Void) {
+		wsRoutes.set(path, func);
 	}
 
 	public function listen(port:Int, blocking:Bool = true) {
